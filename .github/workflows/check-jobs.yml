@@ -2,21 +2,27 @@ name: Check Luxembourg nurse jobs
 
 on:
   schedule:
-    - cron: "17 6 * * *"   # every day ~07:17 Brussels time (winter)
+    - cron: "17 6 * * *"   # every day 07:17 Belgian time in winter, 08:17 in summer
   workflow_dispatch:        # lets you press "Run workflow" by hand
 
 permissions:
   contents: write           # needed to save seen.json back to the repo
 
+concurrency:
+  group: check-jobs
+  cancel-in-progress: false
+
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: pip
 
       - name: Install
         run: |
@@ -25,15 +31,19 @@ jobs:
 
       - name: Run scraper
         env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          EMAIL_TO: ${{ secrets.EMAIL_TO }}
           ONLY_PRIORITY: "false"
+          WEEKLY_HEARTBEAT: "true"
         run: python scraper.py
 
       - name: Save seen jobs
+        if: always()        # save progress even if the email step failed
         run: |
           git config user.name "job-watcher"
           git config user.email "job-watcher@users.noreply.github.com"
-          git add seen.json
+          git add seen.json last_run.txt 2>/dev/null || true
           git diff --cached --quiet || git commit -m "Update seen jobs"
+          git pull --rebase --quiet || true
           git push
